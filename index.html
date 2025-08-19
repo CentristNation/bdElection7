@@ -1722,7 +1722,7 @@
                     throw new Error('No coordinates found for features');
                 }
 
-                // Calculate bounds with padding
+                // Calculate bounds
                 const lats = allCoordinates.map(coord => coord[1]);
                 const lngs = allCoordinates.map(coord => coord[0]);
                 const minLat = Math.min(...lats);
@@ -1730,36 +1730,11 @@
                 const minLng = Math.min(...lngs);
                 const maxLng = Math.max(...lngs);
                 
-                // Add padding to bounds for better centering
-                const latRange = maxLat - minLat;
-                const lngRange = maxLng - minLng;
-                const paddingPercent = 0.05; // 5% padding
-                
-                const paddedMinLat = minLat - (latRange * paddingPercent);
-                const paddedMaxLat = maxLat + (latRange * paddingPercent);
-                const paddedMinLng = minLng - (lngRange * paddingPercent);
-                const paddedMaxLng = maxLng + (lngRange * paddingPercent);
-                
-                // Calculate aspect ratios for proper centering
-                const dataAspectRatio = (paddedMaxLng - paddedMinLng) / (paddedMaxLat - paddedMinLat);
-                
-                // Map drawing area (centered, with proper aspect ratio)
-                const maxMapWidth = 500;
-                const maxMapHeight = 400;
-                
-                let mapWidth, mapHeight;
-                if (dataAspectRatio > maxMapWidth / maxMapHeight) {
-                    // Data is wider, fit to width
-                    mapWidth = maxMapWidth;
-                    mapHeight = maxMapWidth / dataAspectRatio;
-                } else {
-                    // Data is taller, fit to height
-                    mapHeight = maxMapHeight;
-                    mapWidth = maxMapHeight * dataAspectRatio;
-                }
-                
+                // Map drawing area (centered, with padding)
+                const mapWidth = 500;
+                const mapHeight = 400;
                 const mapX = (600 - mapWidth) / 2; // Center horizontally
-                const mapY = 90 + (maxMapHeight - mapHeight) / 2; // Center vertically in available space
+                const mapY = 90;
                 
                 // Draw map background
                 ctx.fillStyle = '#f8f9fa';
@@ -1768,10 +1743,10 @@
                 ctx.lineWidth = 2;
                 ctx.strokeRect(mapX, mapY, mapWidth, mapHeight);
                 
-                // Transform lat/lng to canvas coordinates with proper centering
+                // Transform lat/lng to canvas coordinates
                 function latLngToPixel(lat, lng) {
-                    const x = mapX + ((lng - paddedMinLng) / (paddedMaxLng - paddedMinLng)) * mapWidth;
-                    const y = mapY + mapHeight - ((lat - paddedMinLat) / (paddedMaxLat - paddedMinLat)) * mapHeight;
+                    const x = mapX + ((lng - minLng) / (maxLng - minLng)) * mapWidth;
+                    const y = mapY + mapHeight - ((lat - minLat) / (maxLat - minLat)) * mapHeight;
                     return [x, y];
                 }
                 
@@ -1808,7 +1783,7 @@
                 });
                 
                 // Draw summary table below map (centered)
-                drawCenteredSummary(ctx, 300, 90 + maxMapHeight + 40);
+                drawCenteredSummary(ctx, 300, mapY + mapHeight + 40);
                 
                 // Draw credit at bottom
                 ctx.fillStyle = '#666';
@@ -1839,28 +1814,14 @@
                 
                 // Start with first coordinate
                 const [startX, startY] = transformFunc(coordinates[0][1], coordinates[0][0]);
-                if (!isFinite(startX) || !isFinite(startY)) return;
                 ctx.moveTo(startX, startY);
                 
-                // Draw lines to all coordinates with better sampling
-                const maxPoints = 100; // Increase for better detail
-                const step = Math.max(1, Math.floor(coordinates.length / maxPoints));
-                
-                for (let i = 1; i < coordinates.length; i += step) {
+                // Draw lines to other coordinates (sample every few points to avoid complexity)
+                const step = Math.max(1, Math.floor(coordinates.length / 50));
+                for (let i = step; i < coordinates.length; i += step) {
                     const [x, y] = transformFunc(coordinates[i][1], coordinates[i][0]);
                     if (isFinite(x) && isFinite(y)) {
                         ctx.lineTo(x, y);
-                    }
-                }
-                
-                // Ensure we include the last point if we haven't already
-                if (coordinates.length > 1) {
-                    const lastIndex = coordinates.length - 1;
-                    if (lastIndex % step !== 0) {
-                        const [lastX, lastY] = transformFunc(coordinates[lastIndex][1], coordinates[lastIndex][0]);
-                        if (isFinite(lastX) && isFinite(lastY)) {
-                            ctx.lineTo(lastX, lastY);
-                        }
                     }
                 }
                 
@@ -2050,4 +2011,130 @@
                     const winner = getWinningParty(data);
                     const inputModeText = data.winnerOnly ? 'Winner Only' : 'Detailed';
                     
-                    csvContent += `"${constituency.properties.name || constituency.properties.constituency}","${constituency.properties.division}","${constituency.properties.district}",${constituency.properties.total_voters},"${inputModeText}",${data.bnpVotes
+                    csvContent += `"${constituency.properties.name || constituency.properties.constituency}","${constituency.properties.division}","${constituency.properties.district}",${constituency.properties.total_voters},"${inputModeText}",${data.bnpVotes || 0},${data.bnpPercent || 0},${data.jamaatVotes || 0},${data.jamaatPercent || 0},${data.ncpVotes || 0},${data.ncpPercent || 0},${data.islamicVotes || 0},${data.islamicPercent || 0},${data.jatioVotes || 0},${data.jatioPercent || 0},"${winner}"\n`;
+                } else {
+                    // Include incomplete constituencies with zero values
+                    csvContent += `"${constituency.properties.name || constituency.properties.constituency}","${constituency.properties.division}","${constituency.properties.district}",${constituency.properties.total_voters},"Not Predicted",0,0,0,0,0,0,0,0,0,0,"Not Predicted"\n`;
+                }
+            });
+            
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement('a');
+            link.setAttribute('href', encodedUri);
+            link.setAttribute('download', `bangladesh_electoral_predictions_${new Date().getTime()}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // Reset all data
+        function resetAllData() {
+            if (confirm('Are you sure you want to reset all data? This action cannot be undone.')) {
+                constituencyData = {};
+                selectedConstituency = null;
+                document.getElementById('constituencyInputSection').style.display = 'none';
+                document.getElementById('noSelection').style.display = 'block';
+                
+                // Reset all inputs
+                ['bnpInput', 'jamaatInput', 'ncpInput', 'islamicInput', 'jatioInput'].forEach(id => {
+                    document.getElementById(id).value = '';
+                });
+                
+                // Reset radio buttons
+                const radioButtons = document.querySelectorAll('input[name="winnerParty"]');
+                radioButtons.forEach(radio => {
+                    radio.checked = false;
+                });
+                
+                updateNationalSummary();
+                updateProgressIndicator();
+                
+                // Update map colors
+                Object.values(polygonLayers).forEach(info => {
+                    info.layer.setStyle(getPolygonStyle(info.feature));
+                });
+                
+                showBriefNotification('All data reset successfully');
+            }
+        }
+
+        // Show error message
+        function showError(message) {
+            document.getElementById('loadingOverlay').style.display = 'none';
+            
+            // Still try to show the map even if data loading failed
+            if (!map) {
+                initMap();
+            }
+            
+            // Show error in the input container instead of replacing everything
+            const inputContainer = document.querySelector('.input-container');
+            inputContainer.innerHTML = `
+                <div class="error-message" style="margin: 20px 0;">
+                    <h3>❌ Error Loading Constituency Data</h3>
+                    <p><strong>Issue:</strong> ${message}</p>
+                    <h4>📋 Troubleshooting Steps:</h4>
+                    <ol style="text-align: left; margin: 15px 0;">
+                        <li>Make sure <strong>const.geojson</strong> is in the same folder as this HTML file</li>
+                        <li>Check that the file is valid GeoJSON format</li>
+                        <li>Ensure your web server can serve .geojson files</li>
+                        <li>Open browser console (F12) to see detailed error messages</li>
+                    </ol>
+                    <button onclick="location.reload()" style="padding: 10px 20px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; margin-top: 15px;">🔄 Retry Loading</button>
+                </div>
+                <div style="margin-top: 20px; padding: 15px; background: #e3f2fd; border-radius: 6px; font-size: 14px;">
+                    <strong>Note:</strong> The map should still be visible on the left. If you don't see a map, there may be an additional issue with Leaflet loading.
+                </div>
+            `;
+        }
+
+        // Initialize the application
+        async function init() {
+            try {
+                console.log('Starting application initialization...');
+                
+                // Initialize map first
+                initMap();
+                
+                // Show that we're trying to load data
+                console.log('Attempting to load const.geojson...');
+                
+                // Load GeoJSON data
+                bangladeshData = await loadGeoJSONData();
+                console.log('GeoJSON loaded successfully, features:', bangladeshData.features.length);
+                
+                // Hide loading overlay
+                document.getElementById('loadingOverlay').style.display = 'none';
+                
+                // Setup filters
+                populateFilters();
+                
+                // Load all constituencies
+                loadAllConstituencies();
+                
+                // Update UI
+                updateNationalSummary();
+                updateProgressIndicator();
+                
+                console.log('Application initialized successfully');
+                
+            } catch (error) {
+                console.error('Initialization error:', error);
+                
+                // Hide loading overlay
+                document.getElementById('loadingOverlay').style.display = 'none';
+                
+                // Show a more helpful error message
+                const errorMsg = error.message.includes('404') ? 
+                    'const.geojson file not found. Please make sure the file is in the same directory as this HTML file.' :
+                    `Failed to load data: ${error.message}`;
+                    
+                showError(errorMsg);
+            }
+        }
+
+        // Start the application when page loads
+        document.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
